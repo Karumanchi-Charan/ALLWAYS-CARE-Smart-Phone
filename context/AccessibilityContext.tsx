@@ -18,6 +18,7 @@ export const AccessibilityProvider: React.FC<{ children: ReactNode }> = ({ child
             screenReaderMode: false,
             visualCuesMode: true,
             largeTextMode: false,
+            lowBandwidthMode: false, // Fixed: Added missing required property
         };
     });
 
@@ -42,6 +43,7 @@ export const AccessibilityProvider: React.FC<{ children: ReactNode }> = ({ child
             screenReaderMode: persona === 'blind',
             visualCuesMode: persona === 'deaf' || persona === 'none',
             largeTextMode: persona === 'blind',
+            lowBandwidthMode: false, // Fixed: Added missing required property
         };
         setSettings(defaults);
     }, []);

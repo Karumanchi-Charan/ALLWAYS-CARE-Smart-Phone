@@ -6,14 +6,12 @@ import {
     parseVoiceCommand, 
     analyzeSymptoms
 } from '../services/geminiService';
-import { speak } from '../utils/tts';
+import { speak, stopSpeaking } from '../utils/tts';
 import { useVoiceControl } from '../context/VoiceControlContext';
 
-// @ts-ignore
-const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
 export const useGlobalVoiceCommands = ({
-    activeView,
     setActiveView,
     setToastMessage,
     isListening,
@@ -23,10 +21,9 @@ export const useGlobalVoiceCommands = ({
     const recognitionRef = useRef<any>(null);
     const { speechCode, langCode } = useLanguage();
     const { 
-        activeTask, setActiveTask, 
+        setActiveTask, 
         updateTaskData, 
-        awaitingResponse, setAwaitingResponse,
-        pendingNavigation, setPendingNavigation,
+        setAwaitingResponse,
         isDictating
     } = useVoiceControl();
 
@@ -34,119 +31,134 @@ export const useGlobalVoiceCommands = ({
         if (isDictating) return;
         setToastMessage(message);
         
-        // Ensure we stop current recognition before speaking to prevent the AI from hearing itself
-        if (recognitionRef.current) recognitionRef.current.stop();
+        if (recognitionRef.current) {
+            try { recognitionRef.current.stop(); } catch (e) {}
+        }
         
         speak(message, speechCode, () => {
             if (shouldListenAfter && recognitionRef.current && !isDictating) {
                 try { 
                     recognitionRef.current.start(); 
                     setIsListening(true); 
-                } catch (e) {}
+                } catch (e) {
+                    setIsListening(false);
+                }
             } else { 
                 setIsListening(false); 
+                setToastMessage(""); 
             }
         });
     }, [speechCode, setToastMessage, setIsListening, isDictating]);
 
     const handleAutonomousLogic = useCallback(async (command: any) => {
-        // 1. Navigation
+        if (!command) return;
+
         if (command.intent === 'NAVIGATE' && command.entities.view) {
             setActiveView(command.entities.view);
-            aiRespond(`Opening ${command.entities.view.replace(/-/g, ' ')} for you.`);
+            aiRespond(`Opening ${command.entities.view.replace(/-/g, ' ')}.`);
             return;
         }
 
-        // 2. Pill Identification
-        if (command.intent === 'IDENTIFY_MEDICINE') {
-            setActiveView('medicine-identifier');
-            aiRespond("I'm opening the pill scanner. Please hold your medicine in front of the camera and I will identify it automatically.");
-            return;
-        }
-
-        // 3. Symptom Checking
         if (command.intent === 'CHECK_SYMPTOMS' && command.entities.symptom) {
             setActiveView('ai-assistant');
-            // Immediate feedback while AI thinks
-            speak("I'm analyzing those symptoms for you. One moment.", speechCode);
-            
+            setToastMessage("Analyzing your symptoms...");
             try {
                 const analysis = await analyzeSymptoms(command.entities.symptom, langCode);
-                const response = `Based on what you told me, it could be ${analysis.potentialConditions[0].name}. ${command.autonomousAction}`;
+                const response = `Based on your description, this might be ${analysis.potentialConditions[0].name}. Should I help you book an appointment?`;
                 setActiveTask('booking_flow');
                 updateTaskData({ specialty: analysis.suggestedSpecialty });
                 setAwaitingResponse('yes_no');
                 aiRespond(response, true);
             } catch (err) {
-                aiRespond("I'm sorry, I couldn't process that symptom analysis. Please try describing them again.");
+                aiRespond("I'm sorry, I'm having trouble analyzing that right now.");
             }
             return;
         }
 
-        // 4. Confirmation logic
-        if (command.intent === 'CONFIRM' && awaitingResponse === 'yes_no') {
-             if (pendingNavigation) {
-                setActiveView(pendingNavigation);
-                setPendingNavigation(null);
-                setAwaitingResponse('none');
-                aiRespond("Certainly, opening it now.");
-                return;
-            }
-        }
-
-        // Fallback: AI's proactive suggestion
-        aiRespond(command.autonomousAction || "I heard you, but I'm not sure how to help with that. Can you try saying 'go to dashboard'?");
-    }, [langCode, speechCode, setActiveView, aiRespond, setActiveTask, updateTaskData, setAwaitingResponse, awaitingResponse, pendingNavigation, setPendingNavigation]);
+        aiRespond(command.autonomousAction || "I heard you.");
+    }, [langCode, aiRespond, setActiveView, setActiveTask, updateTaskData, setAwaitingResponse, setToastMessage]);
 
     useEffect(() => {
         if (!SpeechRecognition) return;
-        const recognition = new SpeechRecognition();
-        recognition.continuous = false;
-        recognition.lang = speechCode;
-        recognition.interimResults = false;
-        recognitionRef.current = recognition;
 
-        recognition.onresult = async (event: any) => {
-            if (isDictating) return;
-            const transcript = event.results[0][0].transcript.trim();
-            setProcessingCommand(transcript);
+        const initRecognition = () => {
+            const recognition = new SpeechRecognition();
+            recognition.continuous = false; 
+            recognition.lang = speechCode;
+            recognition.interimResults = false;
             
-            try {
-                setToastMessage("Processing...");
-                const command = await parseVoiceCommand(transcript, langCode);
-                await handleAutonomousLogic(command);
-            } catch (error) {
-                aiRespond("I'm having trouble connecting to my brain. Please try again in a second.");
-            } finally {
-                setProcessingCommand(null);
-            }
+            recognition.onresult = async (event: any) => {
+                if (isDictating) return;
+                const transcript = event.results[0][0].transcript.trim();
+                setProcessingCommand(transcript);
+                setToastMessage("Thinking..."); 
+                
+                try {
+                    const command = await parseVoiceCommand(transcript, langCode);
+                    await handleAutonomousLogic(command);
+                } catch (error) {
+                    aiRespond("Could you repeat that? I didn't quite catch it.");
+                } finally {
+                    setProcessingCommand(null);
+                }
+            };
+
+            recognition.onend = () => {
+                // Do not auto-close if we are waiting for AI response 
+                // or if it was a silent timeout while still marked as active
+                if (isListening && !window.speechSynthesis.speaking && !isDictating) {
+                     // Try to restart if user thought it was still on
+                     // setIsListening(false); 
+                }
+            };
+
+            recognition.onerror = (e: any) => {
+                if (e.error === 'no-speech' && isListening) {
+                    // Normal timeout, ignore error and let onend handle it
+                    return;
+                }
+                console.error("Mic Hardware Error:", e.error);
+                setIsListening(false);
+                setToastMessage("");
+            };
+
+            recognitionRef.current = recognition;
         };
 
-        recognition.onend = () => {
-            // Only set listening to false if we aren't waiting for a speaker/command cycle
-            if (!window.speechSynthesis.speaking) {
-                setIsListening(false);
+        initRecognition();
+
+        return () => {
+            if (recognitionRef.current) {
+                try { recognitionRef.current.stop(); } catch (e) {}
             }
         };
-        
-        return () => recognition.stop();
-    }, [speechCode, langCode, handleAutonomousLogic, aiRespond, isDictating, setIsListening, setProcessingCommand, setToastMessage]);
+    }, [speechCode, langCode, handleAutonomousLogic, aiRespond, isDictating, isListening, setIsListening, setProcessingCommand, setToastMessage]);
 
     const toggleListening = useCallback(() => {
         if (!recognitionRef.current || isDictating) return;
+        
         if (isListening) {
-            recognitionRef.current.stop();
+            try { recognitionRef.current.stop(); } catch (e) {}
             setIsListening(false);
+            setToastMessage("");
         } else {
-            window.speechSynthesis.cancel();
+            stopSpeaking();
+            // Poke audio context to wake it up on localhost
+            if (window.AudioContext) {
+                const dummy = new AudioContext();
+                dummy.resume();
+            }
+            
             try { 
                 recognitionRef.current.start(); 
                 setIsListening(true); 
+                setToastMessage("Listening...");
             } catch(e) {
-                console.error("Recognition start failed", e);
+                console.error("Failed to start speech rec:", e);
+                setIsListening(false);
             }
         }
-    }, [isListening, setIsListening, isDictating]);
+    }, [isListening, setIsListening, isDictating, setToastMessage]);
 
     return { toggleListening };
 };

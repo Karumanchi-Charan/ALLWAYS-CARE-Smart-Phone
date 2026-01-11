@@ -12,17 +12,18 @@ export type View = 'dashboard' | 'ai-assistant' |
 
 export type UserPersona = 'none' | 'blind' | 'deaf' | 'speech-impaired';
 
-export type ConversationTask = 'none' | 'booking_flow' | 'confirm_navigation' | 'symptom_checking';
+export type ConversationTask = 'none' | 'booking_flow' | 'confirm_navigation' | 'symptom_checking' | 'spatial_navigation';
 
 export interface AccessibilitySettings {
     persona: UserPersona;
     screenReaderMode: boolean;
     visualCuesMode: boolean;
     largeTextMode: boolean;
+    lowBandwidthMode: boolean;
 }
 
 export interface ParsedVoiceCommand {
-  intent: 'CHECK_SYMPTOMS' | 'FIND_RESOURCE' | 'NAVIGATE' | 'ADD_TO_CART' | 'COMPOUND_SYMPTOM_AND_RESOURCE' | 'IDENTIFY_MEDICINE' | 'CONFIRM' | 'UNKNOWN';
+  intent: 'CHECK_SYMPTOMS' | 'FIND_RESOURCE' | 'NAVIGATE' | 'ADD_TO_CART' | 'COMPOUND_SYMPTOM_AND_RESOURCE' | 'IDENTIFY_MEDICINE' | 'CONFIRM' | 'DESCRIBE_SURROUNDINGS' | 'UNKNOWN';
   entities: {
     symptom?: string;
     resource?: string;
@@ -30,6 +31,20 @@ export interface ParsedVoiceCommand {
     view?: View;
     selection?: string;
   };
+}
+
+export interface MedicalResource {
+  id: string;
+  name: string;
+  address: string;
+  type: 'Hospital' | 'Clinic' | 'Pharmacy';
+  phone: string;
+  distance: string;
+  communityVerified: boolean;
+  mapsUri?: string;
+  stockLevel?: 'Available' | 'Low' | 'Out of Stock';
+  lastVerifiedBy?: string;
+  reliabilityScore?: number;
 }
 
 export interface PotentialCondition {
@@ -48,6 +63,9 @@ export interface SymptomAnalysis {
   recommendations: Recommendation[];
   importantNote: string;
   suggestedSpecialty: string;
+  confidenceScore: number;
+  carePathRisk: 'Low' | 'Medium' | 'High';
+  interactionWarnings?: string[];
 }
 
 export interface HealthTipsResponse {
@@ -132,17 +150,6 @@ export interface GenomicMarkerExplanation {
     reference_info: string;
 }
 
-export interface MedicalResource {
-  id: string;
-  name: string;
-  address: string;
-  type: 'Hospital' | 'Clinic' | 'Pharmacy';
-  phone: string;
-  distance: string;
-  communityVerified: boolean;
-  mapsUri?: string; // Grounding URL
-}
-
 export interface MedicineInfo {
     name: string;
     description: string;
@@ -196,7 +203,7 @@ export interface HealthRecordAnalysis {
 export interface AppNotification {
     id: string;
     message: string;
-    type: 'reminder' | 'alert' | 'medication';
+    type: 'reminder' | 'alert' | 'medication' | 'urgent';
     timestamp: number;
     read: boolean;
 }
@@ -206,7 +213,7 @@ export interface MedicationReminderInfo {
     patientName: string;
     medicineName: string;
     dosage: string;
-    time: string; // "HH:mm" format
+    time: string;
     phone?: string;
 }
 
@@ -243,7 +250,7 @@ export interface FamilyMember {
     name: string;
     relationship: string;
     age: string;
-    avatar: string; // emoji or identifier
+    avatar: string;
 }
 
 export interface HealthSchemeInfo {

@@ -18,17 +18,16 @@ const WearableIntegration: React.FC = () => {
     const currentUserProfile: FamilyMember = { id: 'currentUser', name: t('familyHub.myProfile'), relationship: 'Me', age: '', avatar: '👤' };
     const selectedMember = useFamilyStore(state => actions.getSelectedMember(currentUserProfile));
     
-    const storageKey = `medfinder-wearable-data-${selectedMember.id}`;
+    const storageKey = `allwayscare-wearable-data-${selectedMember.id}`;
 
     useEffect(() => {
-        // Load data for the currently selected member
         const storedData = localStorage.getItem(storageKey);
         if (storedData) {
             setData(JSON.parse(storedData));
         } else {
             setData({ steps: '', sleepHours: '', restingHeartRate: '' });
         }
-        setInsight(null); // Clear previous insights when member changes
+        setInsight(null);
         setError(null);
     }, [selectedMember.id, storageKey]);
 
@@ -47,7 +46,6 @@ const WearableIntegration: React.FC = () => {
         setError(null);
         setInsight(null);
         try {
-            // Save the data to localStorage for the current member before analyzing
             localStorage.setItem(storageKey, JSON.stringify(data));
             const result = await analyzeWearableData(data, language);
             setInsight(result);

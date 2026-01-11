@@ -5,7 +5,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useNotifications } from '../context/NotificationContext';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 
-const ASHA_STORAGE_KEY = 'medfinder-connected-asha';
+const ASHA_STORAGE_KEY = 'allwayscare-connected-asha';
 
 const AshaWorkerCard: React.FC<{
     worker: AshaWorker;

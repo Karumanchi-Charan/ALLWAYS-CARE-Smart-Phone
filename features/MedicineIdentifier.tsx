@@ -1,9 +1,7 @@
-
 import React, { useRef, useState, useCallback, useEffect } from 'react';
 import { identifyMedicineFromImage } from '../services/geminiService';
 import { useLanguage } from '../context/LanguageContext';
 import { speak } from '../utils/tts';
-import { useAccessibility } from '../context/AccessibilityContext';
 
 const CameraIcon = ({ active }: { active: boolean }) => (
     <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -33,7 +31,7 @@ const MedicineIdentifier: React.FC = () => {
     const [isLocking, setIsLocking] = useState(false);
     const [cameraError, setCameraError] = useState<string | null>(null);
     const [result, setResult] = useState<{name: string, details: string, usage: string, safety: string, timing: string} | null>(null);
-    const { language, t, speechCode } = useLanguage();
+    const { language, speechCode } = useLanguage();
     const scanIntervalRef = useRef<any>(null);
 
     const stopCamera = useCallback(() => {
@@ -55,32 +53,37 @@ const MedicineIdentifier: React.FC = () => {
         setResult(null);
         
         try {
-            // Simplified constraints for better device compatibility on localhost
-            const constraints = { 
-                video: { 
-                    facingMode: 'environment'
-                },
+            // First try with environment (back) camera
+            let constraints: MediaStreamConstraints = { 
+                video: { facingMode: 'environment' },
                 audio: false 
             };
             
-            const stream = await navigator.mediaDevices.getUserMedia(constraints);
+            let stream: MediaStream;
+            try {
+                stream = await navigator.mediaDevices.getUserMedia(constraints);
+            } catch (e) {
+                console.warn("Environment camera failed, trying default...");
+                // Fallback to any camera (usually webcam on localhost)
+                stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+            }
             
             if (videoRef.current) {
                 videoRef.current.srcObject = stream;
-                // Using standard event listeners for better reliability
+                // Wait for browser to actually load metadata before playing
                 videoRef.current.onloadedmetadata = () => {
                     videoRef.current?.play().then(() => {
                         setStreamReady(true);
-                        speak("Camera active. Point at your medicine and hold steady.", speechCode);
-                    }).catch(e => {
-                        console.error("Video play error:", e);
-                        setCameraError("Browser blocked auto-play. Please tap to start.");
+                        speak("Scanner active. Align the label in the frame.", speechCode);
+                    }).catch(err => {
+                        console.error("Auto-play error:", err);
+                        setCameraError("Interaction required to start video.");
                     });
                 };
             }
         } catch (err: any) {
             console.error("Camera access failed:", err);
-            setCameraError(err.name === 'NotAllowedError' ? "Permission denied." : "Hardware error. Is another app using your camera?");
+            setCameraError(err.name === 'NotAllowedError' ? "Permission denied." : "Hardware error.");
         }
     }, [speechCode]);
 
@@ -108,12 +111,12 @@ const MedicineIdentifier: React.FC = () => {
                 setResult(parsed);
                 setIsAnalyzing(false);
                 setIsLocking(false);
-                speak(`Detection successful. This is ${parsed.name}.`, speechCode);
+                speak(`Analysis complete. Found ${parsed.name}.`, speechCode);
             } else {
                 setIsLocking(false);
                 setIsAnalyzing(false);
                 if (!isSilentAuto) {
-                    speak("No medicine detected. Please make sure the letters are visible.", speechCode);
+                    speak("No text detected. Try different lighting.", speechCode);
                 }
             }
         } catch (err) {
@@ -126,36 +129,31 @@ const MedicineIdentifier: React.FC = () => {
         if (streamReady && !result) {
             scanIntervalRef.current = setInterval(() => {
                 performDetection(true);
-            }, 4000);
-        } else {
-            if (scanIntervalRef.current) {
-                clearInterval(scanIntervalRef.current);
-                scanIntervalRef.current = null;
-            }
+            }, 5000);
         }
         return () => { if (scanIntervalRef.current) clearInterval(scanIntervalRef.current); };
     }, [streamReady, result, performDetection]);
 
     return (
-        <div className="max-w-4xl mx-auto space-y-6 animate-fade-in pb-24 text-center font-sans">
-            <header className="flex flex-col sm:flex-row justify-between items-center text-center sm:text-left gap-4">
-                <div>
-                    <h1 className="text-3xl font-black text-slate-800 tracking-tight uppercase">AI Vision Link</h1>
-                    <p className="text-slate-600 font-medium">Automatic recognition for medicines and labels.</p>
+        <div className="max-w-4xl mx-auto space-y-6 animate-fade-in pb-24 text-center">
+            <header className="flex flex-col sm:flex-row justify-between items-center gap-4">
+                <div className="text-left">
+                    <h1 className="text-4xl font-black text-slate-800 tracking-tight">Medicine Identifier</h1>
+                    <p className="text-slate-600 font-medium">Point your camera at tablets or prescriptions.</p>
                 </div>
                 <button 
                     onClick={() => streamReady ? stopCamera() : startCamera()}
                     className={`flex items-center gap-3 px-8 py-3 rounded-2xl font-black transition-all shadow-xl active:scale-95 ${
-                        streamReady ? 'bg-red-600 text-white' : 'bg-black text-white hover:bg-slate-800'
+                        streamReady ? 'bg-red-600 text-white' : 'bg-black text-white'
                     }`}
                 >
                     <CameraIcon active={streamReady} />
-                    {streamReady ? "CLOSE CAMERA" : "OPEN SCANNER"}
+                    {streamReady ? "OFFLINE" : "ACTIVATE"}
                 </button>
             </header>
 
             <div 
-                className={`relative aspect-[3/4] sm:aspect-video bg-black rounded-[48px] overflow-hidden shadow-2xl border-[12px] transition-all duration-700 ${
+                className={`relative aspect-[3/4] sm:aspect-video bg-black rounded-[48px] overflow-hidden shadow-2xl border-[12px] transition-all ${
                     streamReady ? 'border-white' : 'border-slate-200'
                 }`}
             >
@@ -164,7 +162,7 @@ const MedicineIdentifier: React.FC = () => {
                     autoPlay 
                     playsInline 
                     muted 
-                    className={`w-full h-full object-cover transition-opacity duration-700 ${streamReady ? 'opacity-100' : 'opacity-0'}`} 
+                    className={`w-full h-full object-cover ${streamReady ? 'opacity-100' : 'opacity-0'}`} 
                 />
 
                 {!streamReady && (
@@ -179,15 +177,15 @@ const MedicineIdentifier: React.FC = () => {
                             <div className="animate-fade-in flex flex-col items-center">
                                 {result ? (
                                     <div className="p-10">
-                                        <div className="w-24 h-24 bg-green-500 text-white rounded-full flex items-center justify-center mx-auto mb-6 text-4xl shadow-xl animate-bounce">✓</div>
-                                        <p className="font-black text-slate-900 text-xl uppercase tracking-tighter">Information Retrieved</p>
-                                        <button onClick={() => startCamera()} className="mt-8 px-8 py-3 bg-slate-100 text-slate-600 rounded-xl font-bold hover:bg-slate-200">Scan Another</button>
+                                        <div className="w-24 h-24 bg-green-500 text-white rounded-full flex items-center justify-center mx-auto mb-6 text-4xl shadow-xl">✓</div>
+                                        <p className="font-black text-slate-900 text-xl uppercase tracking-tighter">Result Locked</p>
+                                        <button onClick={() => startCamera()} className="mt-8 px-8 py-3 bg-slate-100 text-slate-600 rounded-xl font-bold">New Scan</button>
                                     </div>
                                 ) : (
                                     <>
-                                        <div className="w-20 h-20 bg-slate-100 rounded-full flex items-center justify-center mb-6 text-3xl">📷</div>
-                                        <p className="font-black text-lg text-slate-400 uppercase tracking-widest">Viewfinder Ready</p>
-                                        <button onClick={() => startCamera()} className="mt-8 px-12 py-4 bg-cyan-600 text-white rounded-3xl font-black shadow-lg hover:bg-cyan-700 transition-all">START AI SCANNER</button>
+                                        <div className="w-20 h-20 bg-slate-100 rounded-full flex items-center justify-center mb-6 text-3xl">💊</div>
+                                        <p className="font-black text-lg text-slate-400 uppercase tracking-widest text-center">Ready to identify medicine labels</p>
+                                        <button onClick={() => startCamera()} className="mt-8 px-12 py-4 bg-cyan-600 text-white rounded-3xl font-black shadow-lg hover:bg-cyan-700 transition-all">START VISION LINK</button>
                                     </>
                                 )}
                             </div>
@@ -201,7 +199,7 @@ const MedicineIdentifier: React.FC = () => {
                         <div className="absolute top-8 left-0 right-0 flex justify-center">
                             <div className="bg-black/50 backdrop-blur-md px-4 py-1.5 rounded-full border border-white/20">
                                 <p className={`text-[10px] font-black uppercase tracking-[0.2em] ${isLocking ? 'text-yellow-400' : 'text-white'}`}>
-                                    {isLocking ? '● LOCKING ON TARGET...' : 'FOCUSING ON LABELS'}
+                                    {isLocking ? 'Locking...' : 'Scanning...'}
                                 </p>
                             </div>
                         </div>
@@ -211,29 +209,25 @@ const MedicineIdentifier: React.FC = () => {
                 
                 {isAnalyzing && (
                     <div className="absolute inset-0 bg-black/80 backdrop-blur-md flex flex-col items-center justify-center z-20">
-                        <div className="relative w-20 h-20">
-                            <div className="absolute inset-0 border-4 border-cyan-500 rounded-full animate-ping opacity-50"></div>
-                            <div className="absolute inset-0 border-4 border-cyan-400 border-t-transparent rounded-full animate-spin"></div>
-                        </div>
-                        <p className="mt-8 text-white font-black text-2xl tracking-tighter uppercase animate-pulse">Running OCR...</p>
+                        <div className="w-12 h-12 border-4 border-cyan-500 border-t-transparent rounded-full animate-spin"></div>
+                        <p className="mt-8 text-white font-black text-xl tracking-tighter uppercase animate-pulse">Running Neural OCR...</p>
                     </div>
                 )}
             </div>
 
             {result && (
                 <div className="bg-white p-8 rounded-[48px] shadow-2xl border-4 border-cyan-500 text-left relative overflow-hidden animate-slide-up">
-                    <div className="absolute top-0 right-0 bg-cyan-500 text-white px-8 py-3 rounded-bl-[32px] font-black text-xs tracking-widest uppercase">Clinical Identity Match</div>
                     <div className="mb-8">
-                        <h2 className="text-4xl font-black text-slate-900 leading-tight mb-1 uppercase tracking-tight">{result.name}</h2>
+                        <h2 className="text-4xl font-black text-slate-900 leading-tight mb-1 uppercase">{result.name}</h2>
                         <p className="text-cyan-600 font-black text-xs uppercase tracking-widest">{result.details}</p>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
                         <div className="bg-slate-50 p-6 rounded-[32px] border border-slate-100">
-                             <span className="text-[10px] font-black text-slate-400 uppercase block mb-3 tracking-widest">Primary Use</span>
+                             <span className="text-[10px] font-black text-slate-400 uppercase block mb-3 tracking-widest">Main Usage</span>
                              <p className="text-slate-800 font-bold leading-snug">{result.usage}</p>
                         </div>
                         <div className="bg-emerald-50 p-6 rounded-[32px] border border-emerald-100">
-                             <span className="text-[10px] font-black text-emerald-700 uppercase block mb-3 tracking-widest">Dosage Timing</span>
+                             <span className="text-[10px] font-black text-emerald-700 uppercase block mb-3 tracking-widest">Dosage</span>
                              <p className="text-slate-900 font-black leading-snug text-lg">{result.timing}</p>
                         </div>
                         <div className="bg-amber-50 p-6 rounded-[32px] border border-amber-100">
@@ -242,11 +236,11 @@ const MedicineIdentifier: React.FC = () => {
                         </div>
                     </div>
                     <div className="flex flex-col sm:flex-row gap-4">
-                        <button onClick={() => speak(`${result.name}. Usage: ${result.usage}. Timing: ${result.timing}`, speechCode)} className="flex-[2] bg-slate-900 text-white font-black py-5 rounded-3xl hover:bg-black transition-all shadow-xl active:scale-95 flex items-center justify-center gap-3">
-                             <span className="text-xl">🔊</span> READ CLINICAL DETAILS
+                        <button onClick={() => speak(`${result.name}. ${result.usage}. ${result.timing}`, speechCode)} className="flex-[2] bg-slate-900 text-white font-black py-5 rounded-3xl hover:bg-black flex items-center justify-center gap-3">
+                             <span className="text-xl">🔊</span> READ ALOUD
                         </button>
-                        <button onClick={() => setResult(null)} className="flex-1 bg-slate-100 text-slate-600 font-black py-5 rounded-3xl hover:bg-slate-200 transition-all uppercase tracking-widest text-xs">
-                             DONE
+                        <button onClick={() => setResult(null)} className="flex-1 bg-slate-100 text-slate-600 font-black py-5 rounded-3xl hover:bg-slate-200">
+                             DISMISS
                         </button>
                     </div>
                 </div>

@@ -1,12 +1,9 @@
-
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import type { View, SymptomAnalysis, MedicalResource, BookedAppointment, AppointmentPrep, HealthRecordAnalysis, JourneyStep, FamilyMember } from '../types';
-import { analyzeSymptoms, findMedicalResources, analyzeHealthRecord, getMedicineInfo, getAppointmentPrep } from '../services/geminiService';
+import { analyzeSymptoms, findMedicalResources, analyzeHealthRecord, getAppointmentPrep } from '../services/geminiService';
 import { useLanguage } from '../context/LanguageContext';
 import { useNotifications } from '../context/NotificationContext';
-import { useCart } from '../hooks/useCart';
 import { useAccessibility } from '../context/AccessibilityContext';
-import { useVoiceControl } from '../context/VoiceControlContext';
 import { speak } from '../utils/tts';
 import { JourneyStepper } from '../components/JourneyStepper';
 import { StartStep } from './ai-assistant-steps/StartStep';
@@ -28,7 +25,6 @@ interface AIHealthAssistantProps {
 
 const AIHealthAssistant: React.FC<AIHealthAssistantProps> = ({ setActiveView, isLowConnectivity }) => {
     const { language, t, speechCode } = useLanguage();
-    const { settings } = useAccessibility();
     const { addNotification } = useNotifications();
     const { actions } = useFamilyStore();
     
@@ -58,15 +54,10 @@ const AIHealthAssistant: React.FC<AIHealthAssistantProps> = ({ setActiveView, is
 
     const handleFindResources = useCallback(async (specialty: string, changeStep: boolean = true) => {
         if (changeStep) {
-            if (resources.length > 0 && journeyStep === 'symptom_analysis') {
-                setJourneyStep('resource_finder');
-                return;
-            }
             setJourneyStep('resource_finder');
         }
         
         setResourcesLoading(true);
-        setError(null);
         try {
             const results = await findMedicalResources(specialty, language);
             if (isMounted.current) setResources(results);
@@ -75,7 +66,7 @@ const AIHealthAssistant: React.FC<AIHealthAssistantProps> = ({ setActiveView, is
         } finally {
             if (isMounted.current) setResourcesLoading(false);
         }
-    }, [language, t, resources.length, journeyStep]);
+    }, [language, t]);
 
     const handleSymptomAnalysis = useCallback(async (providedSymptoms?: string) => {
         const inputSymptoms = providedSymptoms || symptoms;
@@ -83,59 +74,42 @@ const AIHealthAssistant: React.FC<AIHealthAssistantProps> = ({ setActiveView, is
             setError(t('symptomChecker.errorEnterSymptoms'));
             return;
         }
+        
         setIsLoading(true);
-        setError(null);
+        setError(null); 
         setSymptomAnalysis(null);
+        
         try {
             const result = await analyzeSymptoms(inputSymptoms, language);
-            if (isMounted.current) {
+            if (isMounted.current && result && result.potentialConditions.length > 0) {
                 setSymptomAnalysis(result);
                 setJourneyStep('symptom_analysis');
                 handleFindResources(result.suggestedSpecialty, false);
-                speak(`Analysis complete. I recommend seeing a ${result.suggestedSpecialty}.`, speechCode);
+                speak(`I've analyzed the symptoms for ${selectedMember.name}. I recommend seeing a ${result.suggestedSpecialty}.`, speechCode);
+            } else {
+                throw new Error("Analysis failed");
             }
-        } catch (err) {
-            if (isMounted.current) setError(t('symptomChecker.errorAnalysis'));
+        } catch (err: any) {
+            if (isMounted.current) {
+                setError(t('symptomChecker.errorAnalysis'));
+                speak("I'm sorry, I couldn't complete the analysis.", speechCode);
+            }
         } finally {
             if (isMounted.current) setIsLoading(false);
         }
-    }, [symptoms, language, t, speechCode, handleFindResources]);
-
-    useEffect(() => {
-        const handleAiTrigger = (e: any) => {
-            const { type, value, index, name } = e.detail;
-            if (type === 'SYMPTOMS') {
-                setSymptoms(value);
-                handleSymptomAnalysis(value);
-            } else if (type === 'SELECT') {
-                if (journeyStep === 'resource_finder' && resources.length > 0) {
-                    const selected = (index !== undefined && resources[index]) || resources[0];
-                    setSelectedResource(selected);
-                    setJourneyStep('appointment_booking');
-                }
-            } else if (type === 'ACTION') {
-                if (value === 'BOOK_APPOINTMENT' && journeyStep === 'symptom_analysis' && symptomAnalysis) {
-                    handleFindResources(symptomAnalysis.suggestedSpecialty);
-                }
-                if (value === 'GO_BACK') resetJourney();
-            }
-        };
-        window.addEventListener('ai_trigger', handleAiTrigger);
-        return () => window.removeEventListener('ai_trigger', handleAiTrigger);
-    }, [journeyStep, resources, symptomAnalysis, handleSymptomAnalysis, handleFindResources]);
+    }, [symptoms, language, t, speechCode, handleFindResources, selectedMember.name]);
 
     const handleProceedToBooking = (resource: MedicalResource) => {
         setSelectedResource(resource);
         setJourneyStep('appointment_booking');
     };
 
-    const handleAppointmentBooking = (appointment: Omit<BookedAppointment, 'forMemberId' | 'forMemberName'>) => {
-        const fullAppointment: BookedAppointment = {
+    const handleAppointmentBooking = (appointment: BookedAppointment) => {
+        setBookedAppointment({
             ...appointment,
             forMemberId: selectedMember.id,
             forMemberName: selectedMember.name,
-        };
-        setBookedAppointment(fullAppointment);
+        });
         addNotification({
             type: 'reminder',
             message: `Confirmed: ${appointment.doctor.name} at ${appointment.resource.name}.`
@@ -153,7 +127,7 @@ const AIHealthAssistant: React.FC<AIHealthAssistantProps> = ({ setActiveView, is
                 setJourneyStep('appointment_prep');
             }
         } catch (err) {
-            if (isMounted.current) setError('Failed to get prep advice.');
+            if (isMounted.current) setError('Prep advice failed.');
         } finally {
             if (isMounted.current) setIsLoading(false);
         }
@@ -169,7 +143,7 @@ const AIHealthAssistant: React.FC<AIHealthAssistantProps> = ({ setActiveView, is
                 setJourneyStep('record_analysis');
             }
         } catch (err) {
-             if (isMounted.current) setError('Failed to analyze the health record.');
+             if (isMounted.current) setError('Record analysis failed.');
         } finally {
             if (isMounted.current) setIsLoading(false);
         }
@@ -200,7 +174,7 @@ const AIHealthAssistant: React.FC<AIHealthAssistantProps> = ({ setActiveView, is
             case 'appointment_prep': return appointmentPrep && <AppointmentPrepStep prep={appointmentPrep} onNext={() => setJourneyStep('record_upload')} isLoading={isLoading} />;
             case 'record_upload': return <RecordUploadStep onAnalyze={handleRecordAnalysis} isLoading={isLoading} error={error} fileInputRef={fileInputRef} />;
             case 'record_analysis': return healthRecordAnalysis && <RecordAnalysisStep analysis={healthRecordAnalysis} onNext={() => setActiveView('cart')} onReset={resetJourney} />;
-            default: return <p>Something went wrong.</p>;
+            default: return <p>Step missing.</p>;
         }
     };
     
@@ -212,7 +186,7 @@ const AIHealthAssistant: React.FC<AIHealthAssistantProps> = ({ setActiveView, is
                 <div>
                     <h1 className="text-2xl sm:text-3xl font-bold text-slate-800 tracking-tight">{t('sidebar.aiHealthAssistant')}</h1>
                     <p className="mt-1 text-base sm:text-lg text-slate-600">
-                        {t('dashboard.aiAssistant.desc')} <span className="font-semibold text-cyan-700">Patient: {selectedMember.name}</span>
+                        Patient Profile: <span className="font-semibold text-cyan-700">{selectedMember.name}</span>
                     </p>
                 </div>
                 {journeyStep !== 'start' && (

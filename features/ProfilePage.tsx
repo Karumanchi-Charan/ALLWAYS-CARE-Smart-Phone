@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { UserDetails } from './profile/UserDetails';
@@ -21,8 +20,9 @@ const ProfilePage: React.FC = () => {
 
     useEffect(() => {
         try {
-            const token = localStorage.getItem('medfinder-user-token');
-            const storedUsers = localStorage.getItem('medfinder-users');
+            // Standardizing keys to match App.tsx, Login.tsx, and Register.tsx
+            const token = localStorage.getItem('allwayscare-user-token');
+            const storedUsers = localStorage.getItem('allwayscare-users');
             if (token && storedUsers) {
                 const users = JSON.parse(storedUsers);
                 const currentUser = users.find((u: UserData) => u.mobile === token);
@@ -38,18 +38,24 @@ const ProfilePage: React.FC = () => {
     }, []);
 
     if (isLoading) {
-        return <div className="text-center p-10">Loading profile...</div>;
+        return <div className="text-center p-10 font-bold animate-pulse">Loading Profile...</div>;
     }
 
     if (!user) {
-        return <div className="text-center p-10">Could not load user profile. Please try logging in again.</div>;
+        return (
+            <div className="text-center p-10 bg-white rounded-3xl border shadow-sm">
+                <div className="text-4xl mb-4">👤</div>
+                <h2 className="text-xl font-black text-slate-800">Profile Not Found</h2>
+                <p className="text-slate-500 mt-2">Please log out and log in again to sync your data.</p>
+            </div>
+        );
     }
 
     return (
         <div className="max-w-7xl mx-auto animate-fade-in space-y-8">
             <div>
-                <h1 className="text-3xl font-bold text-slate-800 tracking-tight">{t('profile.title')}</h1>
-                <p className="mt-1 text-lg text-slate-600">{t('profile.tagline')}</p>
+                <h1 className="text-3xl font-bold text-slate-800 tracking-tight">{t('sidebar.myProfile')}</h1>
+                <p className="mt-1 text-lg text-slate-600">Manage your health profile and emergency preferences.</p>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">

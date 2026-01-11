@@ -1,7 +1,9 @@
-
 import React, { useState, useEffect } from 'react';
 import { UserPersona } from '../types';
 import { useAccessibility } from '../context/AccessibilityContext';
+
+const USERS_KEY = 'allwayscare-users';
+const USER_TOKEN_KEY = 'allwayscare-user-token';
 
 interface RegisterProps {
   onRegisterSuccess: () => void;
@@ -57,7 +59,7 @@ export const Register: React.FC<RegisterProps> = ({ onRegisterSuccess, onSwitchT
     }
 
     try {
-      const storedUsers = localStorage.getItem('medfinder-users');
+      const storedUsers = localStorage.getItem(USERS_KEY);
       const users = storedUsers ? JSON.parse(storedUsers) : [];
 
       if (users.some((u: any) => u.mobile === formData.mobile)) {
@@ -67,8 +69,8 @@ export const Register: React.FC<RegisterProps> = ({ onRegisterSuccess, onSwitchT
       
       const { confirmPassword, ...newUser } = formData;
       users.push(newUser);
-      localStorage.setItem('medfinder-users', JSON.stringify(users));
-      localStorage.setItem('medfinder-user-token', newUser.mobile);
+      localStorage.setItem(USERS_KEY, JSON.stringify(users));
+      localStorage.setItem(USER_TOKEN_KEY, newUser.mobile);
       
       applyPersonaDefaults(formData.persona);
       onRegisterSuccess();

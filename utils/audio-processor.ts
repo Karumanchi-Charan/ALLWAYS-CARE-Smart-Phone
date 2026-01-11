@@ -26,6 +26,7 @@ export function encodeBase64(bytes: Uint8Array): string {
 
 /**
  * Decodes raw PCM data into an AudioBuffer for the browser.
+ * Uses safer Int16Array initialization with byteOffset and length.
  */
 export async function decodeAudioData(
   data: Uint8Array,
@@ -33,7 +34,8 @@ export async function decodeAudioData(
   sampleRate: number = 24000,
   numChannels: number = 1,
 ): Promise<AudioBuffer> {
-  const dataInt16 = new Int16Array(data.buffer);
+  // Use byteOffset and length to avoid alignment issues with shared buffers
+  const dataInt16 = new Int16Array(data.buffer, data.byteOffset, data.byteLength / 2);
   const frameCount = dataInt16.length / numChannels;
   const buffer = ctx.createBuffer(numChannels, frameCount, sampleRate);
 

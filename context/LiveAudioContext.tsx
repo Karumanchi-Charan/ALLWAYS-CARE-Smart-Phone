@@ -1,15 +1,13 @@
-
 import React, { createContext, useContext, useRef, useState, useCallback } from 'react';
 import { GoogleGenAI, Modality, Type } from '@google/genai';
 import { useLanguage } from './LanguageContext';
-import { useVoiceControl } from './VoiceControlContext';
 import { createPcmBlob, decodeBase64, decodeAudioData } from '../utils/audio-processor';
 import type { View } from '../types';
 
 interface LiveAudioContextType {
   isLiveActive: boolean;
   isConnecting: boolean;
-  startLiveSession: (instructionOverride?: string, configOverride?: any, existingStream?: MediaStream) => Promise<void>;
+  startLiveSession: (instructionOverride?: any) => Promise<void>;
   stopLiveSession: () => void;
   sendVideoFrame: (base64: string) => void;
   audioLevel: number;
@@ -19,7 +17,34 @@ interface LiveAudioContextType {
 
 const LiveAudioContext = createContext<LiveAudioContextType | undefined>(undefined);
 
-export const LiveAudioProvider: React.FC<{ children: React.ReactNode; onNavigate: (view: View) => void }> = ({ children, onNavigate }) => {
+const VALID_VIEWS: View[] = [
+    'dashboard', 'ai-assistant', 'telemedicine', 'forum', 'wearables', 'price-comparison', 
+    'mental-health', 'health-plan', 'predictive-analytics', 'genomic-analysis', 'ai-insights', 
+    'favorites', 'cart', 'resource-finder', 'symptom-checker', 'appointment-prep', 
+    'health-records', 'emergency-mode', 'medication-reminders', 'profile', 'asha-connect', 
+    'medical-camps', 'family-hub', 'health-schemes', 'quick-communicate', 'vitals', 
+    'medicine-identifier', 'inclusive-bridge'
+];
+
+const VIEW_MAP: Record<string, View> = {
+    'home': 'dashboard', 'start': 'dashboard', 'main': 'dashboard', 'dashboard': 'dashboard',
+    'heart rate': 'vitals', 'blood pressure': 'vitals', 'vitals': 'vitals', 'monitor': 'vitals',
+    'symptoms': 'ai-assistant', 'check symptoms': 'ai-assistant', 'diagnose': 'ai-assistant',
+    'medicine': 'price-comparison', 'pharmacy': 'price-comparison', 'buy': 'price-comparison',
+    'checkout': 'cart', 'basket': 'cart', 'shopping cart': 'cart', 'cart': 'cart',
+    'reports': 'health-records', 'records': 'health-records',
+    'bridge': 'inclusive-bridge', 'sign language': 'inclusive-bridge',
+    'camera': 'medicine-identifier', 'identify medicine': 'medicine-identifier'
+};
+
+interface VoiceActions {
+    onNavigate: (view: View) => void;
+    onAddToCart: (name: string, qty: number) => void;
+    onAddReminder: (name: string, time: string, dosage: string) => void;
+    onTriggerEmergency: () => void;
+}
+
+export const LiveAudioProvider: React.FC<{ children: React.ReactNode; actions: VoiceActions }> = ({ children, actions }) => {
   const [isLiveActive, setIsLiveActive] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
@@ -27,18 +52,17 @@ export const LiveAudioProvider: React.FC<{ children: React.ReactNode; onNavigate
   const [outputTranscription, setOutputTranscription] = useState('');
   
   const { language } = useLanguage();
-  const { setSymptomInput, setMedicineInput, setResourceInput } = useVoiceControl();
   
-  const sessionRef = useRef<any>(null);
   const audioContextRef = useRef<{ input: AudioContext; output: AudioContext } | null>(null);
   const nextStartTimeRef = useRef(0);
   const sourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const scriptProcessorRef = useRef<ScriptProcessorNode | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const sessionRef = useRef<any>(null);
 
   const stopLiveSession = useCallback(() => {
     if (sessionRef.current) {
-        sessionRef.current.close();
+        try { sessionRef.current.close(); } catch (e) {}
         sessionRef.current = null;
     }
     if (scriptProcessorRef.current) {
@@ -56,23 +80,21 @@ export const LiveAudioProvider: React.FC<{ children: React.ReactNode; onNavigate
     setAudioLevel(0);
     setInputTranscription('');
     setOutputTranscription('');
+    nextStartTimeRef.current = 0;
   }, []);
 
-  const sendVideoFrame = useCallback((base64: string) => {
-      if (sessionRef.current) {
-          sessionRef.current.sendRealtimeInput({
-              media: { data: base64, mimeType: 'image/jpeg' }
-          });
-      }
-  }, []);
-
-  const startLiveSession = useCallback(async (instructionOverride?: string, configOverride?: any, existingStream?: MediaStream) => {
+  const startLiveSession = useCallback(async (instructionOverride?: any) => {
     if (isLiveActive || isConnecting) return;
-    setIsConnecting(true);
+    
+    // Check for API Key first to prevent flashing
+    if (!process.env.API_KEY) {
+        console.error("Gemini API Key is missing. Check your environment variables.");
+        alert("API Link Failure: Key not found on localhost.");
+        return;
+    }
 
-    // Retrieve API key safely
-    const apiKey = typeof process !== 'undefined' ? process.env.API_KEY : (window as any).process?.env?.API_KEY;
-    const ai = new GoogleGenAI({ apiKey: apiKey || '' });
+    setIsConnecting(true);
+    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 
     if (!audioContextRef.current) {
         audioContextRef.current = {
@@ -85,23 +107,10 @@ export const LiveAudioProvider: React.FC<{ children: React.ReactNode; onNavigate
     await input.resume();
     await output.resume();
 
-    const systemInstruction = instructionOverride || `
-        You are the MedFinder "Health Pilot". You control the app's UI for the user.
-        Language: ${language}.
-
-        YOUR PROTOCOLS:
-        1. SYMPTOMS: Use 'check_symptoms'.
-        2. NAVIGATION: Use 'navigate_to_page'.
-        3. SELECTION: Use 'select_option'.
-        4. ACTIONS: Use 'perform_action' for: 'BOOK_APPOINTMENT', 'GO_BACK', 'SUBMIT_FORM'.
-
-        VIEWS: 'dashboard', 'ai-assistant', 'price-comparison', 'resource-finder', 'symptom-checker', 'vitals', 'medicine-identifier', 'inclusive-bridge', 'family-hub', 'medication-reminders'.
-
-        Be decisive. Use tools BEFORE or DURING your verbal response to ensure the UI updates instantly.
-    `;
+    const systemInstruction = typeof instructionOverride === 'string' ? instructionOverride : `You are the empathetic AllWays Care medical assistant. Help with navigation and health queries. Language: ${language}.`;
 
     try {
-        const stream = existingStream || await navigator.mediaDevices.getUserMedia({ audio: true });
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         streamRef.current = stream;
         
         const sessionPromise = ai.live.connect({
@@ -112,14 +121,17 @@ export const LiveAudioProvider: React.FC<{ children: React.ReactNode; onNavigate
                 systemInstruction,
                 outputAudioTranscription: {},
                 inputAudioTranscription: {},
-                ...configOverride,
                 tools: [{ 
                     functionDeclarations: [
-                        { name: 'navigate_to_page', parameters: { type: Type.OBJECT, properties: { view: { type: Type.STRING } }, required: ['view'] } },
-                        { name: 'check_symptoms', parameters: { type: Type.OBJECT, properties: { symptoms: { type: Type.STRING } }, required: ['symptoms'] } },
-                        { name: 'select_option', parameters: { type: Type.OBJECT, properties: { index: { type: Type.NUMBER }, name: { type: Type.STRING } } } },
-                        { name: 'perform_action', parameters: { type: Type.OBJECT, properties: { action: { type: Type.STRING, enum: ['BOOK_APPOINTMENT', 'GO_BACK', 'SUBMIT_FORM', 'IDENTIFY_MEDICINE'] } }, required: ['action'] } },
-                        { name: 'update_field', parameters: { type: Type.OBJECT, properties: { field: { type: Type.STRING }, value: { type: Type.STRING } }, required: ['field', 'value'] } }
+                        { 
+                            name: 'navigate_to_page', 
+                            description: 'Navigates the user to a specific health dashboard or tool.',
+                            parameters: { 
+                                type: Type.OBJECT, 
+                                properties: { view: { type: Type.STRING } }, 
+                                required: ['view'] 
+                            } 
+                        }
                     ] 
                 }]
             },
@@ -128,7 +140,7 @@ export const LiveAudioProvider: React.FC<{ children: React.ReactNode; onNavigate
                     setIsLiveActive(true);
                     setIsConnecting(false);
                     const source = input.createMediaStreamSource(stream);
-                    const scriptProcessor = input.createScriptProcessor(2048, 1, 1);
+                    const scriptProcessor = input.createScriptProcessor(4096, 1, 1);
                     scriptProcessorRef.current = scriptProcessor;
                     scriptProcessor.onaudioprocess = (e) => {
                         const inputData = e.inputBuffer.getChannelData(0);
@@ -136,69 +148,75 @@ export const LiveAudioProvider: React.FC<{ children: React.ReactNode; onNavigate
                         for(let i=0; i<inputData.length; i++) sum += inputData[i] * inputData[i];
                         setAudioLevel(Math.sqrt(sum / inputData.length));
                         const pcmBlob = createPcmBlob(inputData);
+                        // Solely rely on sessionPromise resolution
                         sessionPromise.then(session => { if (session) session.sendRealtimeInput({ media: pcmBlob }); });
                     };
                     source.connect(scriptProcessor);
                     scriptProcessor.connect(input.destination);
                 },
                 onmessage: async (msg: any) => {
-                    if (msg.serverContent?.inputTranscription) setInputTranscription(prev => prev + msg.serverContent.inputTranscription.text);
-                    if (msg.serverContent?.outputTranscription) setOutputTranscription(prev => prev + msg.serverContent.outputTranscription.text);
+                    if (msg.serverContent?.inputTranscription) setInputTranscription(msg.serverContent.inputTranscription.text);
+                    if (msg.serverContent?.outputTranscription) setOutputTranscription(msg.serverContent.outputTranscription.text);
                     
                     if (msg.toolCall) {
                         for (const fc of msg.toolCall.functionCalls) {
                             if (fc.name === 'navigate_to_page') {
-                                onNavigate(fc.args.view.toLowerCase().trim() as View);
-                            } else if (fc.name === 'check_symptoms') {
-                                setSymptomInput(fc.args.symptoms);
-                                onNavigate('ai-assistant');
-                                setTimeout(() => window.dispatchEvent(new CustomEvent('ai_trigger', { detail: { type: 'SYMPTOMS', value: fc.args.symptoms } })), 200);
-                            } else if (fc.name === 'select_option') {
-                                window.dispatchEvent(new CustomEvent('ai_trigger', { detail: { type: 'SELECT', index: fc.args.index, name: fc.args.name } }));
-                            } else if (fc.name === 'perform_action') {
-                                window.dispatchEvent(new CustomEvent('ai_trigger', { detail: { type: 'ACTION', value: fc.args.action } }));
-                            } else if (fc.name === 'update_field') {
-                                const { field, value } = fc.args;
-                                if (field === 'symptoms') setSymptomInput(value);
-                                else if (field === 'medicine') setMedicineInput(value);
-                                else if (field === 'location') setResourceInput(value);
-                                window.dispatchEvent(new CustomEvent('voice_field_update', { detail: { field, value } }));
+                                const val = fc.args.view?.toLowerCase().trim() || 'dashboard';
+                                const target = VIEW_MAP[val] || (VALID_VIEWS.includes(val as View) ? val as View : 'dashboard');
+                                actions.onNavigate(target);
+                                sessionPromise.then(s => s?.sendToolResponse({
+                                    functionResponses: [{ id: fc.id, name: fc.name, response: { result: "Navigated to " + target } }]
+                                }));
                             }
-                            sessionPromise.then(s => s.sendToolResponse({
-                                functionResponses: [{ id: fc.id, name: fc.name, response: { result: 'ui_updated' } }]
-                            }));
                         }
                     }
 
-                    const audioPart = msg.serverContent?.modelTurn?.parts?.find((p: any) => p.inlineData);
-                    const audioData = audioPart?.inlineData?.data;
-                    if (audioData) {
-                        const raw = decodeBase64(audioData);
-                        const buffer = await decodeAudioData(raw, output, 24000, 1);
-                        const source = output.createBufferSource();
-                        source.buffer = buffer;
-                        source.connect(output.destination);
-                        nextStartTimeRef.current = Math.max(nextStartTimeRef.current, output.currentTime);
-                        source.start(nextStartTimeRef.current);
-                        nextStartTimeRef.current += buffer.duration;
-                        sourcesRef.current.add(source);
+                    const modelTurnParts = msg.serverContent?.modelTurn?.parts;
+                    if (modelTurnParts) {
+                      for (const part of modelTurnParts) {
+                        if (part.inlineData?.data) {
+                          const raw = decodeBase64(part.inlineData.data);
+                          const audioBuffer = await decodeAudioData(raw, output, 24000, 1);
+                          const source = output.createBufferSource();
+                          source.buffer = audioBuffer;
+                          source.connect(output.destination);
+                          nextStartTimeRef.current = Math.max(nextStartTimeRef.current, output.currentTime);
+                          source.start(nextStartTimeRef.current);
+                          nextStartTimeRef.current += audioBuffer.duration;
+                          sourcesRef.current.add(source);
+                        }
+                      }
+                    }
+
+                    if (msg.serverContent?.interrupted) {
+                        sourcesRef.current.forEach(s => { try { s.stop(); } catch (e) {} });
+                        sourcesRef.current.clear();
+                        nextStartTimeRef.current = 0;
                     }
                 },
-                onerror: (e) => { console.error("Live Error:", e); stopLiveSession(); },
+                onerror: (e) => { 
+                    console.error("Live Audio Context API Error:", e);
+                    stopLiveSession(); 
+                },
                 onclose: () => stopLiveSession(),
             }
         });
         sessionRef.current = await sessionPromise;
-    } catch (err) {
+    } catch (err: any) {
+        console.error("Mic access or session start failed:", err);
         setIsConnecting(false);
+        if (err.name === 'NotAllowedError') alert("Microphone access is required for the Voice Assistant.");
     }
-  }, [language, isLiveActive, isConnecting, onNavigate, stopLiveSession, setSymptomInput, setMedicineInput, setResourceInput]);
+  }, [language, isLiveActive, isConnecting, actions, stopLiveSession]);
+
+  const sendVideoFrame = useCallback((base64: string) => {
+      if (sessionRef.current) {
+          sessionRef.current.sendRealtimeInput({ media: { data: base64, mimeType: 'image/jpeg' } });
+      }
+  }, []);
 
   return (
-    <LiveAudioContext.Provider value={{ 
-        isLiveActive, isConnecting, startLiveSession, stopLiveSession, sendVideoFrame, audioLevel,
-        inputTranscription, outputTranscription 
-    }}>
+    <LiveAudioContext.Provider value={{ isLiveActive, isConnecting, startLiveSession, stopLiveSession, sendVideoFrame, audioLevel, inputTranscription, outputTranscription }}>
       {children}
     </LiveAudioContext.Provider>
   );
@@ -206,6 +224,6 @@ export const LiveAudioProvider: React.FC<{ children: React.ReactNode; onNavigate
 
 export const useLiveAudio = () => {
   const context = useContext(LiveAudioContext);
-  if (!context) throw new Error('useLiveAudio must be used within LiveAudioProvider');
+  if (!context) throw new Error('useLiveAudio must be used within provider');
   return context;
 };

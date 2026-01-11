@@ -39,7 +39,7 @@ const NavItem: React.FC<{
     return (
         <button
             onClick={() => { setActiveView(view); if (onClose) onClose(); }}
-            onFocus={handleFocus}
+            onFocus={() => handleFocus()}
             className={`flex items-center justify-between w-full px-4 py-2.5 text-sm font-bold rounded-xl transition-all ${
                 activeView === view ? 'bg-cyan-600 text-white shadow-lg shadow-cyan-900/20' : 'text-gray-400 hover:bg-gray-800 hover:text-white'
             }`}

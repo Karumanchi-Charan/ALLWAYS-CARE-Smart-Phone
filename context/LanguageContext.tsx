@@ -1,4 +1,3 @@
-
 import React, { createContext, useState, useContext, ReactNode, useMemo, useCallback } from 'react';
 
 export const languages = [
@@ -11,7 +10,7 @@ export const languages = [
   { name: 'മലയാളം', code: 'ml', speechCode: 'ml-IN' },
   { name: 'ਪੰਜਾਬੀ', code: 'pa', speechCode: 'pa-IN' },
   { name: 'ગુજરાતી', code: 'gu', speechCode: 'gu-IN' },
-  { name: 'मराठी', code: 'mr', speechCode: 'mr-IN' },
+  { name: 'ಮರಾಠಿ', code: 'mr', speechCode: 'mr-IN' },
   { name: 'اردو', code: 'ur', speechCode: 'ur-IN' },
 ];
 
@@ -46,7 +45,7 @@ const translations: Record<string, Record<string, string>> = {
 
         // Dashboard
         'dashboard.welcome': 'Welcome to AllWays Care',
-        'dashboard.tagline': 'Your universal health companion, powered by Gemini 3.',
+        'dashboard.tagline': 'Your universal health companion, powered by Gemini 2.5.',
         'dashboard.essentialServices': 'Essential Services',
         'dashboard.personalManagement': 'Personal Management',
         'dashboard.aiAssistant.title': 'AI Health Assistant',
@@ -77,7 +76,7 @@ const translations: Record<string, Record<string, string>> = {
         'symptomChecker.potentialConditions': 'Potential Conditions',
         'symptomChecker.recommendations': 'Next Steps',
         'symptomChecker.importantNote': 'Important Note',
-        'symptomChecker.loadingText': 'Gemini 3 is analyzing your symptoms...',
+        'symptomChecker.loadingText': 'Gemini 2.5 is analyzing your symptoms...',
         'symptomChecker.errorEnterSymptoms': 'Please enter some symptoms.',
         'symptomChecker.errorAnalysis': 'Analysis failed. Please try again.',
         'symptomChecker.severity': 'Severity: {severity}',
@@ -237,7 +236,7 @@ const translations: Record<string, Record<string, string>> = {
         'sidebar.communityForum': 'सामुदायिक मंच',
 
         'dashboard.welcome': 'AllWays Care में आपका स्वागत है',
-        'dashboard.tagline': 'आपका सार्वभौमिक स्वास्थ्य साथी, जेमिनी 3 द्वारा संचालित।',
+        'dashboard.tagline': 'आपका सार्वभौमिक स्वास्थ्य साथी, जेमिनी 2.5 द्वारा संचालित।',
         'dashboard.essentialServices': 'आवश्यक सेवाएं',
         'dashboard.personalManagement': 'व्यक्तिगत प्रबंधन',
         'dashboard.aiAssistant.title': 'एआई स्वास्थ्य सहायक',
@@ -254,6 +253,7 @@ const translations: Record<string, Record<string, string>> = {
         'symptomChecker.resultsTitle': 'विश्लेषण परिणाम',
         'symptomChecker.potentialConditions': 'संभावित स्थितियां',
         'symptomChecker.recommendations': 'अगले कदम',
+        'symptomChecker.loadingText': 'जेमिनी 2.5 आपके लक्षणों का विश्लेषण कर रहा है...',
 
         'medicineFinder.tagline': 'दवाएं खोजें और कीमतों की तुलना करें।',
         'medicineFinder.placeholder': 'जैसे, पैरासिटामोल या अमोक्सिसिलिन',
@@ -280,7 +280,7 @@ const translations: Record<string, Record<string, string>> = {
         'sidebar.vitals': 'వైటల్స్ మానిటర్',
         'sidebar.medicationReminders': 'రిమైండర్లు',
         'dashboard.welcome': 'AllWays Care కి స్వాగతం',
-        'dashboard.tagline': 'మీ సార్వత్రిక ఆరోగ్య సహచరుడు.',
+        'dashboard.tagline': 'మీ సార్వత్రిక ఆరోగ్య సహచరుడు, Gemini 2.5 ద్వారా ఆధారితం.',
         'common.loading': 'లోడ్ అవుతోంది...',
     },
     ta: {
@@ -295,7 +295,7 @@ const translations: Record<string, Record<string, string>> = {
         'sidebar.vitals': 'வைட்டல்ஸ் மானிட்டர்',
         'sidebar.medicationReminders': 'நினைவூட்டல்கள்',
         'dashboard.welcome': 'AllWays Care-க்கு வரவேற்கிறோம்',
-        'dashboard.tagline': 'உங்கள் உலகளாவிய சுகாதாரத் துணை.',
+        'dashboard.tagline': 'உங்கள் உலகளாவிய சுகாதாரத் துணை, Gemini 2.5 மூலம் இயக்கப்படுகிறது.',
         'common.loading': 'ஏற்றுகிறது...',
     }
 };

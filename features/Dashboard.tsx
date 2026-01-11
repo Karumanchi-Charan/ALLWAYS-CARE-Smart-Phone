@@ -1,4 +1,3 @@
-
 import React, { useCallback } from 'react';
 import type { View } from '../types';
 import { useLanguage } from '../context/LanguageContext';
@@ -41,7 +40,7 @@ const Dashboard: React.FC<DashboardProps> = ({ setActiveView }) => {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-10">
         <div>
             <h1 className="text-3xl sm:text-5xl font-black text-slate-800 tracking-tight">{t('dashboard.welcome')}</h1>
-            <p className="mt-2 text-xl text-slate-600 font-medium">{t('dashboard.tagline')}</p>
+            <p className="mt-2 text-xl text-slate-600 font-medium">Your universal health companion, powered by Gemini 2.5.</p>
         </div>
         {(settings.persona === 'speech-impaired' || settings.persona === 'deaf' || settings.persona === 'none') && (
             <button 

@@ -1,5 +1,7 @@
-
 import React, { useState, useEffect } from 'react';
+
+const USERS_KEY = 'allwayscare-users';
+const USER_TOKEN_KEY = 'allwayscare-user-token';
 
 interface LoginProps {
   onLoginSuccess: () => void;
@@ -25,12 +27,12 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess, onSwitchToRegister
     setError('');
 
     try {
-      const storedUsers = localStorage.getItem('medfinder-users');
+      const storedUsers = localStorage.getItem(USERS_KEY);
       const users = storedUsers ? JSON.parse(storedUsers) : [];
       const user = users.find((u: any) => u.mobile === mobile);
 
       if (user && user.password === password) {
-        localStorage.setItem('medfinder-user-token', user.mobile); 
+        localStorage.setItem(USER_TOKEN_KEY, user.mobile); 
         onLoginSuccess();
       } else {
         setError('Invalid mobile number or password.');
